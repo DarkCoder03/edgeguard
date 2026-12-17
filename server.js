@@ -9,7 +9,6 @@ const MetricsCollector = require('./src/metrics');
 const HealthChecker = require('./src/healthChecker');
 const { logRequest, logEvent } = require('./src/logger');
 
-// Load routing configuration
 const configPath = path.join(__dirname, 'config.json');
 const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
 
@@ -21,8 +20,25 @@ const circuitBreaker = new CircuitBreaker({ failureThreshold: 5, resetTimeoutMs:
 const metrics = new MetricsCollector();
 const healthChecker = new HealthChecker(loadBalancer, { intervalMs: 10000 });
 
-// Periodic cleanup for idle rate-limit buckets
 setInterval(() => rateLimiter.cleanup(), 5 * 60 * 1000).unref();
+
+const sseClients = new Set();
+
+function getSnapshot() {
+  return {
+    ...metrics.snapshot(),
+    circuitBreaker: circuitBreaker.getState(),
+    upstreams: loadBalancer.getStatus(),
+  };
+}
+
+setInterval(() => {
+  if (sseClients.size === 0) return;
+  const payload = `data: ${JSON.stringify(getSnapshot())}\n\n`;
+  for (const res of sseClients) {
+    res.write(payload);
+  }
+}, 1000).unref();
 
 function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.writeHead(statusCode, {
@@ -41,12 +57,30 @@ const server = http.createServer((req, res) => {
     'unknown';
 
   // Internal observability endpoints
-  if (req.url === '/__edgeguard/metrics') {
-    return sendJson(res, 200, {
-      ...metrics.snapshot(),
-      circuitBreaker: circuitBreaker.getState(),
-      upstreams: loadBalancer.getStatus(),
+  if (req.url === '/__edgeguard/dashboard') {
+    const filePath = path.join(__dirname, 'public', 'dashboard.html');
+    fs.readFile(filePath, (err, content) => {
+      if (err) return sendJson(res, 500, { error: 'Dashboard file not found' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(content);
     });
+    return;
+  }
+
+  if (req.url === '/__edgeguard/events') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    res.write(`data: ${JSON.stringify(getSnapshot())}\n\n`);
+    sseClients.add(res);
+    req.on('close', () => sseClients.delete(res));
+    return;
+  }
+
+  if (req.url === '/__edgeguard/metrics') {
+    return sendJson(res, 200, getSnapshot());
   }
 
   if (req.url === '/__edgeguard/health') {
@@ -81,7 +115,7 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 503, { error: 'Service Unavailable: Circuit breaker is OPEN' });
   }
 
-  // 3. Select upstream target via Round-Robin
+  // 3. Round-Robin Target Selection
   const target = loadBalancer.getNextTarget();
   if (!target) {
     const latencyMs = Date.now() - start;
@@ -155,6 +189,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(PROXY_PORT, () => {
   logEvent('INFO', `EdgeGuard listening on http://localhost:${PROXY_PORT}`, {
+    dashboard: `http://localhost:${PROXY_PORT}/__edgeguard/dashboard`,
     targets: config.targets,
   });
   healthChecker.start();
