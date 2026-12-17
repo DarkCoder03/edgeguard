@@ -1,0 +1,10 @@
+{
+  "name": "edgeguard",
+  "version": "0.1.0",
+  "description": "Lightweight HTTP reverse proxy, load balancer, and API gateway",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "MIT"
+}
