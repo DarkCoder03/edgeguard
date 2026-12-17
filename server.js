@@ -23,12 +23,30 @@ const healthChecker = new HealthChecker(loadBalancer, { intervalMs: 10000 });
 setInterval(() => rateLimiter.cleanup(), 5 * 60 * 1000).unref();
 
 const sseClients = new Set();
+const recentRequests = [];
+const MAX_RECENT = 20;
+
+function recordRecent({ method, url, target, statusCode, latencyMs, clientIp }) {
+  recentRequests.unshift({
+    time: new Date().toLocaleTimeString('en-IN', { hour12: false }),
+    method,
+    url,
+    target: target === 'none' || target === 'circuit-open' ? target : target.replace(/^https?:\/\//, ''),
+    statusCode,
+    latencyMs,
+    clientIp,
+  });
+  if (recentRequests.length > MAX_RECENT) {
+    recentRequests.pop();
+  }
+}
 
 function getSnapshot() {
   return {
     ...metrics.snapshot(),
     circuitBreaker: circuitBreaker.getState(),
     upstreams: loadBalancer.getStatus(),
+    recentRequests,
   };
 }
 
@@ -98,7 +116,9 @@ const server = http.createServer((req, res) => {
   if (!limitResult.allowed) {
     const latencyMs = Date.now() - start;
     metrics.recordRequest(429, latencyMs);
-    logRequest({ method: req.method, url: req.url, target: 'none', statusCode: 429, latencyMs, clientIp });
+    const entry = { method: req.method, url: req.url, target: 'none', statusCode: 429, latencyMs, clientIp };
+    logRequest(entry);
+    recordRecent(entry);
     return sendJson(
       res,
       429,
@@ -111,7 +131,9 @@ const server = http.createServer((req, res) => {
   if (!circuitBreaker.canRequest()) {
     const latencyMs = Date.now() - start;
     metrics.recordRequest(503, latencyMs);
-    logRequest({ method: req.method, url: req.url, target: 'circuit-open', statusCode: 503, latencyMs, clientIp });
+    const entry = { method: req.method, url: req.url, target: 'circuit-open', statusCode: 503, latencyMs, clientIp };
+    logRequest(entry);
+    recordRecent(entry);
     return sendJson(res, 503, { error: 'Service Unavailable: Circuit breaker is OPEN' });
   }
 
@@ -120,6 +142,9 @@ const server = http.createServer((req, res) => {
   if (!target) {
     const latencyMs = Date.now() - start;
     metrics.recordRequest(502, latencyMs);
+    const entry = { method: req.method, url: req.url, target: 'none', statusCode: 502, latencyMs, clientIp };
+    logRequest(entry);
+    recordRecent(entry);
     return sendJson(res, 502, { error: 'Bad Gateway: No healthy upstream targets available' });
   }
 
@@ -153,14 +178,16 @@ const server = http.createServer((req, res) => {
     proxyRes.pipe(res, { end: true });
 
     proxyRes.on('end', () => {
-      logRequest({
+      const entry = {
         method: req.method,
         url: req.url,
         target: target.url.href,
         statusCode: proxyRes.statusCode,
         latencyMs,
         clientIp,
-      });
+      };
+      logRequest(entry);
+      recordRecent(entry);
     });
   });
 
@@ -170,14 +197,16 @@ const server = http.createServer((req, res) => {
     loadBalancer.markFailure(target.url.href);
     metrics.recordRequest(502, latencyMs);
 
-    logRequest({
+    const entry = {
       method: req.method,
       url: req.url,
       target: target.url.href,
       statusCode: 502,
       latencyMs,
       clientIp,
-    });
+    };
+    logRequest(entry);
+    recordRecent(entry);
 
     if (!res.headersSent) {
       sendJson(res, 502, { error: 'Bad Gateway: Upstream unreachable', details: err.message });
