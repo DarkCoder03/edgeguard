@@ -1,7 +1,25 @@
+
 {
-  "proxyPort": 8080,
-  "targets": [
-    "http://localhost:8081",
-    "http://localhost:8082"
-  ]
+  "firewall": {
+    "enabled": true,
+    "blockedIPs": [
+      "192.168.1.50",
+      "10.0.0.99"
+    ],
+    "blockedUserAgents": [
+      "sqlmap",
+      "nikto",
+      "nmap",
+      "masscan",
+      "curl/",
+      "python-requests"
+    ],
+    "allowEmptyUserAgent": true
+  },
+  "rateLimiterAlgorithm": "token-bucket",
+  "slidingWindow": {
+    "windowMs": 60000,
+    "maxRequests": 120,
+    "cleanupIntervalMs": 60000
+  }
 }

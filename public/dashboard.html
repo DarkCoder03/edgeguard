@@ -1,1113 +1,1030 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EdgeGuard — Proxy Telemetry</title>
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <title>EdgeGuard · Live Telemetry</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <style>
-    :root,
-    [data-theme="dark"] {
-      --bg: #09090b;
-      --sidebar: #0d0d10;
-      --surface: #121217;
-      --surface-hover: #18181f;
-      --border: #1f1f27;
-      --border-strong: #2e2e3a;
-      --text: #fafafa;
-      --text-secondary: #a1a1aa;
-      --muted: #71717a;
-      --accent: #6366f1;
-      --accent-soft: rgba(99, 102, 241, 0.14);
-      --ok: #22c55e;
-      --ok-soft: rgba(34, 197, 94, 0.12);
-      --warn: #f59e0b;
-      --warn-soft: rgba(245, 158, 11, 0.12);
-      --err: #ef4444;
-      --err-soft: rgba(239, 68, 68, 0.12);
-      --grid: #1c1c24;
-      --chart-stroke: #818cf8;
-      --chart-fill-top: rgba(129, 140, 248, 0.22);
-      --chart-fill-bot: rgba(129, 140, 248, 0.0);
-    }
-
-    [data-theme="light"] {
-      --bg: #f6f7f9;
-      --sidebar: #ffffff;
+    :root {
+      --bg: #f5f6f8;
       --surface: #ffffff;
-      --surface-hover: #f2f4f7;
-      --border: #e4e7ec;
-      --border-strong: #cfd4dc;
-      --text: #0f172a;
-      --text-secondary: #475467;
-      --muted: #667085;
-      --accent: #4f46e5;
-      --accent-soft: rgba(79, 70, 229, 0.09);
-      --ok: #16a34a;
-      --ok-soft: rgba(22, 163, 74, 0.1);
-      --warn: #d97706;
-      --warn-soft: rgba(217, 119, 6, 0.1);
-      --err: #dc2626;
-      --err-soft: rgba(220, 38, 38, 0.1);
-      --grid: #eef0f4;
-      --chart-stroke: #4f46e5;
-      --chart-fill-top: rgba(79, 70, 229, 0.15);
-      --chart-fill-bot: rgba(79, 70, 229, 0.0);
+      --surface-2: #f0f2f5;
+      --surface-3: #e8ecf1;
+      --border: #dfe4ec;
+      --text: #111827;
+      --muted: #5f697a;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.09);
+      --ok: #15803d;
+      --ok-soft: rgba(21, 128, 61, 0.10);
+      --warn: #b45309;
+      --warn-soft: rgba(180, 83, 9, 0.10);
+      --err: #b91c1c;
+      --err-soft: rgba(185, 28, 28, 0.10);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.10);
+      --radius: 14px;
+      --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
+    body.dark {
+      --bg: #0c0f15;
+      --surface: #131822;
+      --surface-2: #19202d;
+      --surface-3: #20293a;
+      --border: #263042;
+      --text: #e6ebf2;
+      --muted: #8c96a8;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.13);
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.13);
+      --warn: #eab308;
+      --warn-soft: rgba(234, 179, 8, 0.13);
+      --err: #f87171;
+      --err-soft: rgba(248, 113, 113, 0.13);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 14px 32px rgba(0, 0, 0, 0.45);
     }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; }
 
     body {
+      font-family: var(--font);
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
       -webkit-font-smoothing: antialiased;
-      display: flex;
-      min-height: 100vh;
-      transition: background 0.25s ease, color 0.25s ease;
+      transition: background 0.2s ease, color 0.2s ease;
     }
 
-    /* Compact rail sidebar that smoothly expands on hover */
-    .sidebar {
-      width: 96px;
-      padding: 20px 12px 20px 20px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      flex-shrink: 0;
+    .app {
+      display: grid;
+      grid-template-columns: 236px 1fr;
+      min-height: 100vh;
+    }
+
+    /* Unified Left Rail */
+    .rail {
       position: sticky;
       top: 0;
       height: 100vh;
-      gap: 14px;
-      transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-      z-index: 20;
+      padding: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      z-index: 40;
     }
 
-    .sidebar:hover {
-      width: 256px;
+    .rail-top {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
     }
 
-    .reveal {
-      opacity: 0;
-      max-width: 0;
-      overflow: hidden;
-      white-space: nowrap;
-      transform: translateX(-6px);
-      transition: opacity 0.2s ease, max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.25s ease;
-    }
-
-    .sidebar:hover .reveal {
-      opacity: 1;
-      max-width: 180px;
-      transform: translateX(0);
-    }
-
-    /* 1. TOP CARD: Logo only -> expands to Brand + Tagline */
-    .sidebar-brand-card {
-      width: 100%;
-      background: var(--sidebar);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 12px;
+    /* 1. Brand Header */
+    .brand {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 0;
-      transition: gap 0.25s ease, padding 0.25s ease, border-color 0.2s ease;
-      overflow: hidden;
-    }
-
-    .sidebar:hover .sidebar-brand-card {
-      justify-content: flex-start;
       gap: 11px;
-      padding: 12px 14px;
-      border-color: var(--border-strong);
+      padding: 6px 8px;
+      border-radius: 12px;
     }
 
     .logo-slot {
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-      border: 1px dashed var(--border-strong);
-      background: var(--surface);
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
       display: grid;
       place-items: center;
-      flex-shrink: 0;
       overflow: hidden;
+      flex-shrink: 0;
+      color: var(--accent);
     }
+    .logo-slot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-    .logo-slot img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-
-    .brand-text {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-    }
-
+    .brand-copy { min-width: 0; }
     .brand-name {
-      font-size: 15.5px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
+      font-size: 14.5px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      color: var(--text);
       line-height: 1.2;
     }
-
     .brand-tagline {
-      font-size: 11px;
+      font-size: 11.5px;
       color: var(--muted);
+      line-height: 1.25;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* 2. MIDDLE CARD: Icons always visible -> labels reveal on hover */
-    .sidebar-nav-card {
-      width: 100%;
-      background: var(--sidebar);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 10px 8px;
+    /* 2. Connected 3-Option Navigation */
+    .nav-group {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      margin: auto 0;
-      transition: border-color 0.2s ease;
-    }
-
-    .sidebar:hover .sidebar-nav-card {
-      border-color: var(--border-strong);
+      gap: 4px;
+      padding: 5px;
+      border-radius: 13px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
     }
 
     .nav-item {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0;
-      padding: 12px;
-      border-radius: 10px;
-      color: var(--text-secondary);
-      font-size: 14px;
-      font-weight: 500;
-      cursor: pointer;
+      width: 100%;
+      height: 38px;
+      padding: 0 11px;
+      border-radius: 9px;
       border: 1px solid transparent;
       background: transparent;
-      width: 100%;
-      text-align: left;
-      overflow: hidden;
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-                  background 0.22s ease,
-                  color 0.22s ease,
-                  border-color 0.22s ease,
-                  gap 0.25s ease,
-                  padding 0.25s ease;
-    }
-
-    .sidebar:hover .nav-item {
-      justify-content: flex-start;
-      gap: 12px;
-      padding: 12px 14px;
-    }
-
-    .nav-item svg {
-      width: 19px;
-      height: 19px;
-      stroke-width: 1.85;
-      flex-shrink: 0;
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .nav-item:hover {
-      background: var(--surface-hover);
-      color: var(--text);
-      transform: translateX(3px);
-    }
-
-    .nav-item:hover svg {
-      transform: scale(1.1);
-    }
-
-    .nav-item.active {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border-color: rgba(99, 102, 241, 0.22);
-    }
-
-    /* 3. BOTTOM CARD: Dot + Version number -> expands to full status + line on hover */
-    .sidebar-footer {
-      width: 100%;
-      background: var(--sidebar);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 10px 8px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      overflow: hidden;
-      transition: padding 0.25s ease, border-color 0.2s ease;
-    }
-
-    .sidebar:hover .sidebar-footer {
-      padding: 12px 14px;
-      border-color: var(--border-strong);
-    }
-
-    .status-row {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 6px 8px;
-      border-radius: 8px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      font-size: 12px;
-      color: var(--text-secondary);
-      white-space: nowrap;
-      overflow: hidden;
-      transition: justify-content 0.2s ease;
-    }
-
-    .sidebar:hover .status-row {
-      justify-content: space-between;
-      padding: 7px 10px;
-    }
-
-    .status-left {
-      display: flex;
-      align-items: center;
-      gap: 0;
-      transition: gap 0.25s ease;
-    }
-
-    .sidebar:hover .status-left {
-      gap: 7px;
-    }
-
-    .status-radio {
-      width: 14px;
-      height: 14px;
       color: var(--muted);
-      display: none;
-    }
-
-    .sidebar:hover .status-radio {
-      display: block;
-    }
-
-    .version-meta {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 11px;
-      color: var(--muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      white-space: nowrap;
-    }
-
-    .sidebar:hover .version-meta {
-      justify-content: space-between;
-      padding: 0 2px;
-    }
-
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--muted);
-      flex-shrink: 0;
-    }
-
-    .dot.live {
-      background: var(--ok);
-      box-shadow: 0 0 0 3px var(--ok-soft);
-    }
-
-    .dot.offline {
-      background: var(--err);
-      box-shadow: 0 0 0 3px var(--err-soft);
-    }
-
-    /* Balanced full-width main area */
-    .main {
-      flex: 1;
-      padding: 28px 36px 56px 28px;
-      max-width: 1480px;
-      margin: 0 auto;
-      width: 100%;
-      overflow-x: hidden;
-    }
-
-    .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-      gap: 16px;
-    }
-
-    .page-title-row {
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 500;
       display: flex;
       align-items: center;
       gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      outline: none;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
     }
-
-    .page-title-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
+    .nav-item:hover {
+      color: var(--text);
+      background: rgba(127, 138, 156, 0.08);
+    }
+    .nav-item.active {
+      color: var(--text);
       background: var(--surface);
-      border: 1px solid var(--border);
-      display: grid;
-      place-items: center;
-      color: var(--accent);
-    }
-
-    .page-title-icon svg {
-      width: 18px;
-      height: 18px;
-    }
-
-    .page-title h1 {
-      font-size: 20px;
+      border-color: var(--border);
       font-weight: 600;
-      letter-spacing: -0.025em;
+      box-shadow: var(--shadow-sm);
+    }
+    .nav-item.active svg { color: var(--accent); }
+    .nav-item:focus-visible {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
-    .page-title p {
-      font-size: 12.5px;
+    /* 3. Subtle Version & Footer Details */
+    .rail-footer {
+      padding: 10px 10px 6px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .rail-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
       color: var(--muted);
-      margin-top: 2px;
+    }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+    .dot.live { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+    .dot.offline { background: var(--err); }
+
+    .version-tag {
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rail-note {
+      font-size: 11px;
+      color: var(--muted);
+      opacity: 0.85;
+    }
+
+    /* Main Content Area */
+    .main {
+      padding: 24px 30px 44px;
+      max-width: 1360px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 22px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+    .header-sub {
+      margin: 3px 0 0;
+      font-size: 13px;
+      color: var(--muted);
     }
 
     .btn {
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 8px 13px;
-      border-radius: 8px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 9px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
+      font-family: var(--font);
       font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
-      transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+      box-shadow: var(--shadow-sm);
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
+    .btn:hover { background: var(--surface-2); }
 
-    .btn:hover {
-      background: var(--surface-hover);
-      border-color: var(--border-strong);
-      transform: translateY(-1px);
-    }
-
-    .btn svg {
-      width: 15px;
-      height: 15px;
-    }
-
-    /* Views with subtle directional slide transitions */
+    /* Directional Content Panel Animations */
     .view-panel {
       display: none;
+      will-change: transform, opacity;
     }
-
     .view-panel.active {
       display: block;
     }
+    .view-panel.anim-up {
+      animation: panelSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .view-panel.anim-down {
+      animation: panelSlideDown 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
 
-    @keyframes slideUpIn {
+    @keyframes panelSlideUp {
       from { opacity: 0; transform: translateY(14px); }
       to { opacity: 1; transform: translateY(0); }
     }
-
-    @keyframes slideDownIn {
+    @keyframes panelSlideDown {
       from { opacity: 0; transform: translateY(-14px); }
       to { opacity: 1; transform: translateY(0); }
     }
 
-    .anim-up { animation: slideUpIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-    .anim-down { animation: slideDownIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    @media (prefers-reduced-motion: reduce) {
+      .view-panel.anim-up, .view-panel.anim-down { animation: none; }
+    }
 
-    /* KPI Grid */
-    .kpi-grid {
+    /* Cards & Subtle Palette */
+    .kpis {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
-      margin-bottom: 14px;
+      margin-bottom: 16px;
     }
 
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px 20px;
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease;
-    }
-
-    .card:hover {
-      border-color: var(--border-strong);
-      transform: translateY(-2px);
+      border-radius: var(--radius);
+      padding: 17px 19px;
+      box-shadow: var(--shadow-sm);
     }
 
     .kpi-top {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      margin-bottom: 12px;
-    }
-
-    .kpi-label {
-      font-size: 12px;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 12.5px;
       font-weight: 500;
-      color: var(--text-secondary);
     }
-
-    .icon-chip {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      display: grid;
-      place-items: center;
-      color: var(--text-secondary);
-      transition: color 0.2s ease, border-color 0.2s ease;
-    }
-
-    .card:hover .icon-chip {
-      color: var(--accent);
-      border-color: var(--border-strong);
-    }
-
-    .icon-chip svg {
-      width: 15px;
-      height: 15px;
-    }
-
+    .kpi-label-wrap { display: inline-flex; align-items: center; gap: 6px; }
     .kpi-value {
-      font-size: 28px;
-      font-weight: 600;
-      letter-spacing: -0.03em;
+      margin: 10px 0 4px;
+      font-size: 27px;
+      font-weight: 680;
+      letter-spacing: -0.025em;
       font-variant-numeric: tabular-nums;
-      line-height: 1.15;
     }
-
+    .kpi-value.ok { color: var(--ok); }
+    .kpi-value.warn { color: var(--warn); }
+    .kpi-value.err { color: var(--err); }
     .kpi-meta {
       font-size: 12px;
       color: var(--muted);
-      margin-top: 8px;
       font-variant-numeric: tabular-nums;
     }
 
-    .ok { color: var(--ok); }
-    .warn { color: var(--warn); }
-    .err { color: var(--err); }
-
-    /* Middle Grid */
-    .mid-grid {
-      display: grid;
-      grid-template-columns: 1.7fr 1fr;
-      gap: 14px;
-      margin-bottom: 14px;
+    /* Info Button & Popover */
+    .info-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
     }
 
-    .card-header {
-      display: flex;
-      justify-content: space-between;
+    .info-btn {
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
       align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+    .info-btn:hover,
+    .info-btn:focus-visible,
+    .info-wrap.open .info-btn {
+      color: var(--accent);
+      background: var(--accent-soft);
+      outline: none;
+    }
+
+    .info-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 268px;
+      padding: 11px 13px;
+      border-radius: 11px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-md);
+      color: var(--text);
+      font-size: 11.5px;
+      line-height: 1.45;
+      font-weight: 400;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(-4px);
+      transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+      z-index: 60;
+      pointer-events: none;
+      text-align: left;
+    }
+    .info-wrap:hover .info-popover,
+    .info-wrap:focus-within .info-popover,
+    .info-wrap.open .info-popover {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .info-popover strong {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 3px;
+      color: var(--text);
+    }
+    .info-popover p { margin: 0 0 5px; color: var(--muted); }
+    .info-popover p:last-child { margin-bottom: 0; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.65fr 1fr;
+      gap: 14px;
       margin-bottom: 16px;
     }
 
-    .card-title {
-      font-size: 14px;
-      font-weight: 600;
+    .card-head {
       display: flex;
       align-items: center;
-      gap: 8px;
-    }
-
-    .card-title svg {
-      width: 16px;
-      height: 16px;
-      color: var(--muted);
-    }
-
-    .card-badge {
-      font-size: 11px;
-      color: var(--muted);
-      background: var(--bg);
-      border: 1px solid var(--border);
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    svg.sparkline {
-      width: 100%;
-      height: 190px;
-      display: block;
-    }
-
-    /* Upstreams */
-    .upstream-list {
-      display: flex;
-      flex-direction: column;
+      justify-content: space-between;
       gap: 10px;
+      margin-bottom: 13px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .card-head-left { display: inline-flex; align-items: center; gap: 7px; }
+    .card-head-right { display: inline-flex; align-items: center; gap: 8px; }
+
+    .pill {
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
     }
 
+    .chart-wrap { position: relative; width: 100%; height: 186px; }
+    .chart-wrap svg { width: 100%; height: 100%; display: block; overflow: visible; }
+    .grid-line { stroke: var(--border); stroke-dasharray: 3 3; stroke-width: 1; }
+    .chart-line { fill: none; stroke: var(--accent); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+    .chart-area { fill: url(#areaGrad); }
+
+    .upstream-list { display: flex; flex-direction: column; gap: 9px; }
     .upstream-item {
       display: flex;
+      align-items: center;
       justify-content: space-between;
-      align-items: center;
-      padding: 12px 14px;
-      border-radius: 9px;
-      background: var(--bg);
+      padding: 11px 13px;
+      border-radius: 11px;
       border: 1px solid var(--border);
-      transition: transform 0.18s ease, border-color 0.18s ease;
+      background: var(--surface-2);
     }
-
-    .upstream-item:hover {
-      border-color: var(--border-strong);
-      transform: translateX(3px);
-    }
-
-    .upstream-info {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .upstream-host {
-      font-size: 13px;
-      font-weight: 500;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-
-    .upstream-sub {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 2px;
-    }
+    .upstream-info { display: flex; align-items: center; gap: 10px; }
+    .upstream-host { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .upstream-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
 
     .badge {
       font-size: 11px;
       font-weight: 600;
-      padding: 4px 8px;
+      padding: 3px 8px;
       border-radius: 6px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.01em;
+      font-variant-numeric: tabular-nums;
     }
-
     .badge.ok { color: var(--ok); background: var(--ok-soft); }
     .badge.warn { color: var(--warn); background: var(--warn-soft); }
     .badge.err { color: var(--err); background: var(--err-soft); }
 
-    /* Status Bars */
-    .status-list {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .status-item {
-      display: grid;
-      grid-template-columns: 56px 1fr 90px;
-      align-items: center;
-      gap: 14px;
-      font-size: 12.5px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .code-tag {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-weight: 600;
-      text-align: center;
-      padding: 3px 6px;
-      border-radius: 6px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-    }
-
-    .bar-track {
-      height: 8px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      overflow: hidden;
-    }
-
-    .bar-fill {
-      height: 100%;
-      border-radius: 999px;
-      background: var(--accent);
-      transition: width 0.3s ease;
-    }
-
+    .status-list { display: flex; flex-direction: column; gap: 10px; }
+    .status-item { display: grid; grid-template-columns: 54px 1fr 112px; align-items: center; gap: 12px; font-size: 12.5px; }
+    .code-tag { font-weight: 600; padding: 3px 7px; border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+    .code-tag.ok { color: var(--ok); background: var(--ok-soft); }
+    .code-tag.warn { color: var(--warn); background: var(--warn-soft); }
+    .code-tag.err { color: var(--err); background: var(--err-soft); }
+    .bar-track { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
     .bar-fill.ok { background: var(--ok); }
     .bar-fill.warn { background: var(--warn); }
     .bar-fill.err { background: var(--err); }
+    .bar-count { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-    .bar-count {
-      text-align: right;
+    .table-wrap { overflow-x: auto; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
       color: var(--muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    tr:last-child td { border-bottom: none; }
+    .method-pill {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 500;
     }
 
-    /* Live Request Feed Table */
-    .section-gap {
-      margin-top: 14px;
-    }
-
-    .table-wrap {
-      width: 100%;
-      overflow-x: auto;
-    }
-
-    table.req-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12.5px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    pre.json-box {
+      margin: 0;
+      padding: 16px;
+      border-radius: 11px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.55;
+      max-height: 70vh;
+      overflow: auto;
+      color: var(--text);
       font-variant-numeric: tabular-nums;
     }
 
-    table.req-table th {
-      text-align: left;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      font-weight: 600;
-      padding: 8px 12px 12px;
-      border-bottom: 1px solid var(--border);
-      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
-    }
+    .lucide-icon { width: 16px; height: 16px; stroke-width: 1.75; flex-shrink: 0; }
+    .lucide-sm { width: 14px; height: 14px; stroke-width: 1.75; flex-shrink: 0; }
 
-    table.req-table td {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
-      color: var(--text-secondary);
-      white-space: nowrap;
+    @media (max-width: 1060px) {
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-2 { grid-template-columns: 1fr; }
     }
-
-    table.req-table tbody tr:last-child td {
-      border-bottom: none;
-    }
-
-    table.req-table tbody tr {
-      transition: background 0.15s ease;
-    }
-
-    table.req-table tbody tr:hover {
-      background: var(--surface-hover);
-    }
-
-    .method-pill {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 7px;
-      border-radius: 5px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      color: var(--text);
-    }
-
-    /* Raw JSON viewer */
-    pre.json-box {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12.5px;
-      line-height: 1.6;
-      color: var(--text-secondary);
-      overflow-x: auto;
-      max-height: 62vh;
-    }
-
-    @media (max-width: 1024px) {
-      .sidebar { display: none; }
-      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-      .mid-grid { grid-template-columns: 1fr; }
-      .main { padding: 20px; }
+    @media (max-width: 780px) {
+      .app { grid-template-columns: 1fr; }
+      .rail {
+        position: static;
+        height: auto;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+      .rail-top { flex-direction: row; flex-wrap: wrap; align-items: center; width: 100%; justify-content: space-between; }
+      .nav-group { flex-direction: row; }
+      .nav-item { width: auto; }
+      .rail-footer { border-top: none; padding: 0; flex-direction: row; align-items: center; }
+      .rail-note { display: none; }
+      .main { padding: 18px 16px 36px; }
     }
   </style>
 </head>
 <body>
-  <aside class="sidebar">
-    <!-- TOP CARD: Logo only -> expands to Brand + Tagline on hover -->
-    <div class="sidebar-brand-card">
-      <!-- Replace with <img src="/logo.png" alt="EdgeGuard" /> whenever you're ready -->
-      <div class="logo-slot"></div>
-      <div class="brand-text reveal">
-        <div class="brand-name">EdgeGuard</div>
-        <div class="brand-tagline">Zero-dep proxy</div>
-      </div>
-    </div>
-
-    <!-- MIDDLE CARD: Icons always visible -> labels reveal on hover -->
-    <nav class="sidebar-nav-card" aria-label="Primary Navigation">
-      <button class="nav-item active" data-tab="overview" data-index="0" type="button">
-        <i data-lucide="layout-dashboard"></i>
-        <span class="reveal">Overview</span>
-      </button>
-      <button class="nav-item" data-tab="metrics" data-index="1" type="button">
-        <i data-lucide="braces"></i>
-        <span class="reveal">Raw Metrics</span>
-      </button>
-      <button class="nav-item" data-tab="health" data-index="2" type="button">
-        <i data-lucide="heart-pulse"></i>
-        <span class="reveal">Health</span>
-      </button>
-    </nav>
-
-    <!-- BOTTOM CARD: Dot + Version number -> expands to full status + line on hover -->
-    <div class="sidebar-footer">
-      <div class="status-row">
-        <div class="status-left">
-          <span id="conn-dot" class="dot"></span>
-          <span id="conn-text" class="reveal">Connecting...</span>
-        </div>
-        <i data-lucide="radio" class="status-radio"></i>
-      </div>
-      <div class="version-meta">
-        <span class="reveal">Reverse Proxy</span>
-        <span>v0.1.0</span>
-      </div>
-    </div>
-  </aside>
-
-  <main class="main">
-    <div class="topbar">
-      <div class="page-title">
-        <div class="page-title-row">
-          <div class="page-title-icon">
-            <i id="header-icon" data-lucide="activity"></i>
+  <div class="app">
+    <aside class="rail" aria-label="Primary Sidebar">
+      <div class="rail-top">
+        <!-- 1. Brand Header -->
+        <div class="brand">
+          <div class="logo-slot" title="EdgeGuard">
+            <img src="/logo.png" alt="EdgeGuard" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+            <i data-lucide="shield-check" class="lucide-icon" style="display:none;"></i>
           </div>
-          <h1 id="header-title">Traffic Overview</h1>
-        </div>
-        <p id="header-sub">Real-time telemetry, upstream health, and rate-limiting metrics</p>
-      </div>
-      <div class="actions">
-        <button id="theme-toggle" class="btn" type="button">
-          <i id="theme-icon" data-lucide="sun"></i>
-          <span id="theme-label">Light Mode</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- VIEW 0: Overview -->
-    <section id="view-overview" class="view-panel active">
-      <div class="kpi-grid">
-        <div class="card">
-          <div class="kpi-top">
-            <span class="kpi-label">Total Requests</span>
-            <div class="icon-chip"><i data-lucide="activity"></i></div>
+          <div class="brand-copy">
+            <div class="brand-name">EdgeGuard</div>
+            <div class="brand-tagline">Gateway Telemetry</div>
           </div>
-          <div id="total-req" class="kpi-value">0</div>
-          <div id="rps" class="kpi-meta">0 req/s live throughput</div>
         </div>
 
-        <div class="card">
-          <div class="kpi-top">
-            <span class="kpi-label">Average Latency</span>
-            <div class="icon-chip"><i data-lucide="gauge"></i></div>
-          </div>
-          <div id="avg-lat" class="kpi-value">0ms</div>
-          <div id="p99-lat" class="kpi-meta">p95: 0ms · p99: 0ms</div>
-        </div>
-
-        <div class="card">
-          <div class="kpi-top">
-            <span class="kpi-label">Rate Limited (429)</span>
-            <div class="icon-chip"><i data-lucide="shield-alert"></i></div>
-          </div>
-          <div id="blocked-req" class="kpi-value">0</div>
-          <div id="err-req" class="kpi-meta">5xx errors: 0</div>
-        </div>
-
-        <div class="card">
-          <div class="kpi-top">
-            <span class="kpi-label">Circuit Breaker</span>
-            <div class="icon-chip"><i data-lucide="zap"></i></div>
-          </div>
-          <div id="cb-state" class="kpi-value ok">CLOSED</div>
-          <div id="cb-fail" class="kpi-meta">Consecutive failures: 0</div>
-        </div>
+        <!-- 2. Connected Navigation -->
+        <nav class="nav-group" aria-label="Views">
+          <button class="nav-item active" data-tab="overview" data-index="0" type="button">
+            <i data-lucide="layout-dashboard" class="lucide-icon"></i>
+            <span>Overview</span>
+          </button>
+          <button class="nav-item" data-tab="metrics" data-index="1" type="button">
+            <i data-lucide="braces" class="lucide-icon"></i>
+            <span>Raw Metrics</span>
+          </button>
+          <button class="nav-item" data-tab="health" data-index="2" type="button">
+            <i data-lucide="heart-pulse" class="lucide-icon"></i>
+            <span>Health</span>
+          </button>
+        </nav>
       </div>
 
-      <div class="mid-grid">
-        <div class="card">
-          <div class="card-header">
-            <div class="card-title">
-              <i data-lucide="trending-up"></i>
-              <span>Requests per Second</span>
+      <!-- 3. Subtle Version & Supporting Details -->
+      <div class="rail-footer">
+        <div class="rail-meta-row">
+          <div class="conn-pill">
+            <span id="conn-dot" class="dot"></span>
+            <span id="conn-text">Connecting</span>
+          </div>
+          <span class="version-tag">v0.1.0</span>
+        </div>
+        <div class="rail-note">Zero-dep HTTP gateway</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="header">
+        <div>
+          <h1 id="header-title" class="header-title">Traffic Overview</h1>
+          <p id="header-sub" class="header-sub">Real-time telemetry, upstream health, and rate-limiting metrics</p>
+        </div>
+        <div class="header-actions">
+          <button id="theme-toggle" class="btn" type="button">
+            <i data-lucide="moon" class="lucide-sm"></i>
+            <span>Dark Mode</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- VIEW 0: Overview -->
+      <section id="view-overview" class="view-panel active">
+        <div class="kpis">
+          <div class="card">
+            <div class="kpi-top">
+              <span class="kpi-label-wrap">
+                <i data-lucide="activity" class="lucide-sm"></i>
+                <span>Total Requests</span>
+              </span>
+              <span class="info-wrap">
+                <button class="info-btn" type="button" aria-label="About Total Requests">
+                  <i data-lucide="info" class="lucide-sm"></i>
+                </button>
+                <span class="info-popover" role="tooltip">
+                  <strong>Total Requests</strong>
+                  <p>Cumulative HTTP requests handled by EdgeGuard since startup, including proxied, blocked, and rate-limited calls.</p>
+                  <p>Interpret alongside live req/s to spot sudden traffic bursts.</p>
+                </span>
+              </span>
             </div>
-            <div id="peak-rps" class="card-badge">Peak: 0 req/s</div>
+            <div id="total-req" class="kpi-value">0</div>
+            <div id="rps" class="kpi-meta">0 req/s live throughput</div>
           </div>
-          <svg class="sparkline" viewBox="0 0 600 180" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" style="stop-color: var(--chart-fill-top)" />
-                <stop offset="100%" style="stop-color: var(--chart-fill-bot)" />
-              </linearGradient>
-            </defs>
-            <line x1="0" y1="45" x2="600" y2="45" style="stroke: var(--grid)" stroke-width="1" />
-            <line x1="0" y1="90" x2="600" y2="90" style="stroke: var(--grid)" stroke-width="1" />
-            <line x1="0" y1="135" x2="600" y2="135" style="stroke: var(--grid)" stroke-width="1" />
-            <polygon id="chart-area" fill="url(#areaGrad)" points="" />
-            <polyline id="chart-line" fill="none" style="stroke: var(--chart-stroke)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="" />
-          </svg>
+
+          <div class="card">
+            <div class="kpi-top">
+              <span class="kpi-label-wrap">
+                <i data-lucide="gauge" class="lucide-sm"></i>
+                <span>Average Latency</span>
+              </span>
+              <span class="info-wrap">
+                <button class="info-btn" type="button" aria-label="About Average Latency">
+                  <i data-lucide="info" class="lucide-sm"></i>
+                </button>
+                <span class="info-popover" role="tooltip">
+                  <strong>Average Latency</strong>
+                  <p>Mean round-trip gateway time in milliseconds, paired with p95 and p99 tail percentiles.</p>
+                  <p>Rising p99 with flat average signals backend contention or slow endpoints.</p>
+                </span>
+              </span>
+            </div>
+            <div id="avg-lat" class="kpi-value">0ms</div>
+            <div id="p99-lat" class="kpi-meta">p95: 0ms · p99: 0ms</div>
+          </div>
+
+          <div class="card">
+            <div class="kpi-top">
+              <span class="kpi-label-wrap">
+                <i data-lucide="shield-alert" class="lucide-sm"></i>
+                <span>Blocked (403)</span>
+              </span>
+              <span class="info-wrap">
+                <button class="info-btn" type="button" aria-label="About Blocked Requests">
+                  <i data-lucide="info" class="lucide-sm"></i>
+                </button>
+                <span class="info-popover" role="tooltip">
+                  <strong>Firewall Blocks (403)</strong>
+                  <p>Requests rejected by IP or User-Agent rules before reaching backends, alongside 429 and 5xx counts.</p>
+                  <p>A steady 403 share during load tests confirms scanner filtering works.</p>
+                </span>
+              </span>
+            </div>
+            <div id="blocked-req" class="kpi-value">0</div>
+            <div id="err-req" class="kpi-meta">429: 0 · 5xx: 0</div>
+          </div>
+
+          <div class="card">
+            <div class="kpi-top">
+              <span class="kpi-label-wrap">
+                <i data-lucide="zap" class="lucide-sm"></i>
+                <span>Circuit Breaker</span>
+              </span>
+              <span class="info-wrap">
+                <button class="info-btn" type="button" aria-label="About Circuit Breaker">
+                  <i data-lucide="info" class="lucide-sm"></i>
+                </button>
+                <span class="info-popover" role="tooltip">
+                  <strong>Circuit Breaker</strong>
+                  <p>Shows whether upstream fault protection is CLOSED (normal), OPEN (failing fast), or HALF_OPEN (probing).</p>
+                  <p>Consecutive failures rising toward threshold indicate upstream instability.</p>
+                </span>
+              </span>
+            </div>
+            <div id="cb-state" class="kpi-value ok">CLOSED</div>
+            <div id="cb-fail" class="kpi-meta">Consecutive failures: 0</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <span class="card-head-left">
+                <i data-lucide="trending-up" class="lucide-sm"></i>
+                <span>Requests per Second</span>
+              </span>
+              <span class="card-head-right">
+                <span id="peak-rps" class="pill">Peak: 0 req/s</span>
+                <span class="info-wrap">
+                  <button class="info-btn" type="button" aria-label="About Requests per Second">
+                    <i data-lucide="info" class="lucide-sm"></i>
+                  </button>
+                  <span class="info-popover" role="tooltip">
+                    <strong>Throughput Sparkline</strong>
+                    <p>1-second bucketed request rate over the last 45 seconds, auto-scaled to the visible peak.</p>
+                    <p>Spikes followed by decay to zero reflect discrete benchmark waves.</p>
+                  </span>
+                </span>
+              </span>
+            </div>
+            <div class="chart-wrap">
+              <svg viewBox="0 0 600 180" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22" />
+                    <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.01" />
+                  </linearGradient>
+                </defs>
+                <line class="grid-line" x1="0" y1="36" x2="600" y2="36" />
+                <line class="grid-line" x1="0" y1="84" x2="600" y2="84" />
+                <line class="grid-line" x1="0" y1="132" x2="600" y2="132" />
+                <polygon id="chart-area" class="chart-area" points="0,180 600,180" />
+                <polyline id="chart-line" class="chart-line" points="" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <span class="card-head-left">
+                <i data-lucide="server" class="lucide-sm"></i>
+                <span>Upstream Targets</span>
+              </span>
+              <span class="card-head-right">
+                <span id="upstream-count" class="pill">0 nodes</span>
+                <span class="info-wrap">
+                  <button class="info-btn" type="button" aria-label="About Upstream Targets">
+                    <i data-lucide="info" class="lucide-sm"></i>
+                  </button>
+                  <span class="info-popover" role="tooltip">
+                    <strong>Upstream Targets</strong>
+                    <p>Configured backend pool receiving load-balanced traffic and active health probes.</p>
+                    <p>Healthy nodes share traffic; DOWN nodes are excluded until recovery.</p>
+                  </span>
+                </span>
+              </span>
+            </div>
+            <div id="upstreams" class="upstream-list">
+              <div class="kpi-meta">Waiting for telemetry...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-head">
+            <span class="card-head-left">
+              <i data-lucide="bar-chart-3" class="lucide-sm"></i>
+              <span>HTTP Status Code Distribution</span>
+            </span>
+            <span class="info-wrap">
+              <button class="info-btn" type="button" aria-label="About Status Code Distribution">
+                <i data-lucide="info" class="lucide-sm"></i>
+              </button>
+              <span class="info-popover" role="tooltip">
+                <strong>Status Breakdown</strong>
+                <p>Share of responses across 2xx (OK), 4xx (blocked/rate-limited), and 5xx (upstream/gateway errors).</p>
+                <p>Healthy traffic stays mostly green with predictable 403/429 enforcement.</p>
+              </span>
+            </span>
+          </div>
+          <div id="status-codes" class="status-list">
+            <div class="kpi-meta">No requests recorded yet. Send traffic to http://localhost:8080.</div>
+          </div>
         </div>
 
         <div class="card">
-          <div class="card-header">
-            <div class="card-title">
-              <i data-lucide="server"></i>
-              <span>Upstream Targets</span>
-            </div>
-            <div id="upstream-count" class="card-badge">0 nodes</div>
+          <div class="card-head">
+            <span class="card-head-left">
+              <i data-lucide="list-filter" class="lucide-sm"></i>
+              <span>Live Request Feed</span>
+            </span>
+            <span class="card-head-right">
+              <span id="feed-count" class="pill">Last 0 requests</span>
+              <span class="info-wrap">
+                <button class="info-btn" type="button" aria-label="About Live Request Feed">
+                  <i data-lucide="info" class="lucide-sm"></i>
+                </button>
+                <span class="info-popover" role="tooltip">
+                  <strong>Live Request Feed</strong>
+                  <p>Most recent 20 requests streamed over SSE with timestamp, method, path, upstream, status, and latency.</p>
+                  <p>Use it to verify round-robin distribution and firewall/rate-limit targets.</p>
+                </span>
+              </span>
+            </span>
           </div>
-          <div id="upstreams" class="upstream-list">
-            <div class="upstream-item">
-              <span style="font-size:13px; color:var(--muted);">Waiting for telemetry...</span>
-            </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Method</th>
+                  <th>Path</th>
+                  <th>Upstream</th>
+                  <th>Status</th>
+                  <th style="text-align:right;">Latency</th>
+                </tr>
+              </thead>
+              <tbody id="request-feed">
+                <tr>
+                  <td colspan="6" style="text-align:center; padding:18px;">
+                    Waiting for incoming requests on <code>http://localhost:8080</code>...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">
-            <i data-lucide="bar-chart-3"></i>
-            <span>HTTP Status Code Distribution</span>
+      <!-- VIEW 1: Raw Metrics -->
+      <section id="view-metrics" class="view-panel">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-head-left">
+              <i data-lucide="file-json" class="lucide-sm"></i>
+              <span>Live Telemetry Snapshot</span>
+            </span>
+            <a class="btn" href="/__edgeguard/metrics" target="_blank" style="text-decoration:none;">
+              <i data-lucide="external-link" class="lucide-sm"></i>
+              <span>Open Endpoint</span>
+            </a>
           </div>
+          <pre id="raw-json" class="json-box">{}</pre>
         </div>
-        <div id="status-codes" class="status-list">
-          <div class="kpi-meta" style="margin:0;">No requests recorded yet. Send traffic to <code>http://localhost:8080</code>.</div>
-        </div>
-      </div>
+      </section>
 
-      <div class="card section-gap">
-        <div class="card-header">
-          <div class="card-title">
-            <i data-lucide="list"></i>
-            <span>Live Request Feed</span>
+      <!-- VIEW 2: Health -->
+      <section id="view-health" class="view-panel">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-head-left">
+              <i data-lucide="heart-pulse" class="lucide-sm"></i>
+              <span>Upstream &amp; Proxy Health</span>
+            </span>
+            <a class="btn" href="/__edgeguard/health" target="_blank" style="text-decoration:none;">
+              <i data-lucide="external-link" class="lucide-sm"></i>
+              <span>Open Endpoint</span>
+            </a>
           </div>
-          <div id="feed-count" class="card-badge">Last 0 requests</div>
-        </div>
-        <div class="table-wrap">
-          <table class="req-table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Method</th>
-                <th>Path</th>
-                <th>Upstream</th>
-                <th>Status</th>
-                <th style="text-align:right;">Latency</th>
-              </tr>
-            </thead>
-            <tbody id="request-feed">
-              <tr>
-                <td colspan="6" style="color:var(--muted); text-align:center; padding:18px;">
-                  Waiting for incoming requests on <code>http://localhost:8080</code>...
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- VIEW 1: Raw Metrics JSON -->
-    <section id="view-metrics" class="view-panel">
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">
-            <i data-lucide="braces"></i>
-            <span>Live Telemetry Snapshot</span>
-          </div>
-          <a class="btn" href="/__edgeguard/metrics" target="_blank" style="text-decoration:none;">
-            <i data-lucide="external-link"></i>
-            <span>Open Endpoint</span>
-          </a>
-        </div>
-        <pre id="raw-json" class="json-box">Waiting for live snapshot...</pre>
-      </div>
-    </section>
-
-    <!-- VIEW 2: Health -->
-    <section id="view-health" class="view-panel">
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title">
-            <i data-lucide="heart-pulse"></i>
-            <span>Upstream & Proxy Health</span>
-          </div>
-          <a class="btn" href="/__edgeguard/health" target="_blank" style="text-decoration:none;">
-            <i data-lucide="external-link"></i>
-            <span>Open Endpoint</span>
-          </a>
-        </div>
-        <div id="health-list" class="upstream-list">
-          <div class="upstream-item">
-            <span style="font-size:13px; color:var(--muted);">Waiting for health data...</span>
+          <div id="health-list" class="upstream-list">
+            <div class="kpi-meta">Waiting for health data...</div>
           </div>
         </div>
-      </div>
-    </section>
-  </main>
+      </section>
+    </main>
+  </div>
 
   <script>
-    lucide.createIcons();
+    const el = (id) => document.getElementById(id);
 
-    // Theme management
-    const html = document.documentElement;
-    const themeBtn = document.getElementById('theme-toggle');
-    const themeLabel = document.getElementById('theme-label');
-
-    function applyTheme(theme) {
-      html.setAttribute('data-theme', theme);
-      localStorage.setItem('edgeguard-theme', theme);
-      const icon = document.getElementById('theme-icon');
-      icon.setAttribute('data-lucide', theme === 'dark' ? 'sun' : 'moon');
-      themeLabel.textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
-      lucide.createIcons();
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
     }
 
-    applyTheme(localStorage.getItem('edgeguard-theme') || 'dark');
-
-    themeBtn.addEventListener('click', () => {
-      applyTheme(html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-    });
-
-    // Directional slide-up / slide-down tab switching
-    const viewMeta = {
+    const tabs = {
       overview: {
-        icon: 'activity',
+        index: 0,
         title: 'Traffic Overview',
         sub: 'Real-time telemetry, upstream health, and rate-limiting metrics',
+        panel: el('view-overview'),
       },
       metrics: {
-        icon: 'braces',
+        index: 1,
         title: 'Raw Metrics JSON',
         sub: 'Live JSON snapshot streamed from /__edgeguard/metrics',
+        panel: el('view-metrics'),
       },
       health: {
-        icon: 'heart-pulse',
+        index: 2,
         title: 'Health Status',
         sub: 'Active upstream probe results and failure counts',
+        panel: el('view-health'),
       },
     };
 
-    let currentIndex = 0;
-    const navButtons = document.querySelectorAll('.nav-item');
-    const panels = {
-      overview: document.getElementById('view-overview'),
-      metrics: document.getElementById('view-metrics'),
-      health: document.getElementById('view-health'),
-    };
+    let activeIndex = 0;
 
-    navButtons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextIndex = parseInt(btn.dataset.index, 10);
-        const tab = btn.dataset.tab;
-        if (nextIndex === currentIndex) return;
+    function switchTab(key) {
+      const next = tabs[key];
+      if (!next) return;
 
-        const directionClass = nextIndex > currentIndex ? 'anim-up' : 'anim-down';
-        currentIndex = nextIndex;
+      const direction = next.index >= activeIndex ? 'anim-up' : 'anim-down';
+      activeIndex = next.index;
 
-        navButtons.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+      document.querySelectorAll('.nav-item').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tab === key);
+      });
 
-        Object.values(panels).forEach((p) => {
-          p.classList.remove('active', 'anim-up', 'anim-down');
-        });
+      Object.entries(tabs).forEach(([k, cfg]) => {
+        const panel = cfg.panel;
+        panel.classList.remove('anim-up', 'anim-down');
+        if (k === key) {
+          panel.classList.add('active');
+          void panel.offsetWidth;
+          panel.classList.add(direction);
+        } else {
+          panel.classList.remove('active');
+        }
+      });
 
-        const nextPanel = panels[tab];
-        nextPanel.classList.add('active');
-        void nextPanel.offsetWidth;
-        nextPanel.classList.add(directionClass);
+      el('header-title').textContent = next.title;
+      el('header-sub').textContent = next.sub;
+    }
 
-        const meta = viewMeta[tab];
-        document.getElementById('header-title').textContent = meta.title;
-        document.getElementById('header-sub').textContent = meta.sub;
-        document.getElementById('header-icon').setAttribute('data-lucide', meta.icon);
-        lucide.createIcons();
+    document.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Click-to-toggle info popovers (hover & focus-within also work)
+    document.querySelectorAll('.info-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wrap = btn.closest('.info-wrap');
+        const wasOpen = wrap.classList.contains('open');
+        document.querySelectorAll('.info-wrap.open').forEach((w) => w.classList.remove('open'));
+        if (!wasOpen) wrap.classList.add('open');
       });
     });
 
-    // Real-time SSE telemetry
-    const MAX_POINTS = 40;
-    const rpsHistory = new Array(MAX_POINTS).fill(0);
-    let lastTotal = null;
-    const el = (id) => document.getElementById(id);
+    document.addEventListener('click', () => {
+      document.querySelectorAll('.info-wrap.open').forEach((w) => w.classList.remove('open'));
+    });
+
+    const themeBtn = el('theme-toggle');
+    themeBtn.addEventListener('click', () => {
+      const isDark = document.body.classList.toggle('dark');
+      themeBtn.innerHTML = isDark
+        ? '<i data-lucide="sun" class="lucide-sm"></i><span>Light Mode</span>'
+        : '<i data-lucide="moon" class="lucide-sm"></i><span>Dark Mode</span>';
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+    });
+
+    const HISTORY_LEN = 45;
+    const rpsHistory = Array(HISTORY_LEN).fill(0);
+    let latestTotal = 0;
+    let lastBucketTotal = 0;
+    let peakRps = 0;
 
     function renderSparkline() {
-      const maxVal = Math.max(5, ...rpsHistory);
-      el('peak-rps').textContent = `Peak: ${Math.max(...rpsHistory)} req/s`;
-
+      const maxVal = Math.max(10, ...rpsHistory);
       const width = 600;
-      const height = 166;
-      const step = width / (MAX_POINTS - 1);
+      const height = 180;
+      const step = width / Math.max(1, rpsHistory.length - 1);
 
       const pts = rpsHistory.map((v, i) => {
         const x = (i * step).toFixed(1);
-        const y = (height - (v / maxVal) * (height - 18)).toFixed(1);
+        const y = (height - (Math.min(v, maxVal) / maxVal) * (height - 18) - 8).toFixed(1);
         return `${x},${y}`;
       });
 
       el('chart-line').setAttribute('points', pts.join(' '));
-      el('chart-area').setAttribute('points', `0,180 ${pts.join(' ')} 600,180`);
+      el('chart-area').setAttribute('points', `0,${height} ${pts.join(' ')} ${width},${height}`);
+      el('peak-rps').textContent = `Peak: ${peakRps} req/s`;
     }
 
     function renderUpstreamCards(upstreams) {
-      return upstreams.map((u) => `
-        <div class="upstream-item">
-          <div class="upstream-info">
-            <span class="dot ${u.healthy ? 'live' : 'offline'}"></span>
-            <div>
-              <div class="upstream-host">${u.url.replace('http://', '')}</div>
-              <div class="upstream-sub">${u.healthy ? 'Responding normally' : `Failures: ${u.failures}`}</div>
+      if (!upstreams.length) {
+        return '<div class="kpi-meta">No upstream targets configured.</div>';
+      }
+      return upstreams.map((u) => {
+        const host = String(u.url || '').replace(/^https?:\/\//, '');
+        return `
+          <div class="upstream-item">
+            <div class="upstream-info">
+              <span class="dot ${u.healthy ? 'live' : 'offline'}"></span>
+              <div>
+                <div class="upstream-host">${host}</div>
+                <div class="upstream-sub">${u.healthy ? 'Responding normally' : `Failures: ${u.failures || 0}`}</div>
+              </div>
             </div>
+            <span class="badge ${u.healthy ? 'ok' : 'err'}">${u.healthy ? 'HEALTHY' : 'DOWN'}</span>
           </div>
-          <span class="badge ${u.healthy ? 'ok' : 'err'}">
-            ${u.healthy ? 'Healthy' : 'Down'}
-          </span>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
 
     function updateDashboard(data) {
-      const total = data.totalRequests || 0;
-      const delta = lastTotal === null ? 0 : Math.max(0, total - lastTotal);
-      lastTotal = total;
+      const total = Number(data.totalRequests || 0);
+      latestTotal = total;
 
-      rpsHistory.shift();
-      rpsHistory.push(delta);
-      renderSparkline();
-
+      const currentRps = rpsHistory[rpsHistory.length - 1] || 0;
       el('total-req').textContent = total.toLocaleString();
-      el('rps').textContent = `${delta} req/s live throughput`;
+      el('rps').textContent = `${currentRps} req/s live throughput`;
       el('avg-lat').textContent = `${data.avgLatencyMs || 0}ms`;
       el('p99-lat').textContent = `p95: ${data.p95LatencyMs || 0}ms · p99: ${data.p99LatencyMs || 0}ms`;
-      el('blocked-req').textContent = (data.blockedRequests || 0).toLocaleString();
-      el('err-req').textContent = `5xx errors: ${data.errorRequests || 0}`;
+      el('blocked-req').textContent = Number(data.blockedRequests || 0).toLocaleString();
+      el('err-req').textContent = `429: ${data.rateLimitedRequests || 0} · 5xx: ${data.errorRequests || 0}`;
 
       const cb = data.circuitBreaker || { state: 'CLOSED', failures: 0 };
       const cbEl = el('cb-state');
-      cbEl.textContent = cb.state;
+      cbEl.textContent = cb.state || 'CLOSED';
       cbEl.className = 'kpi-value ' + (cb.state === 'CLOSED' ? 'ok' : cb.state === 'HALF_OPEN' ? 'warn' : 'err');
-      el('cb-fail').textContent = `Consecutive failures: ${cb.failures}`;
+      el('cb-fail').textContent = `Consecutive failures: ${cb.failures || 0}`;
 
-      const upstreams = data.upstreams || [];
+      const upstreams = data.upstreams || data.targets || [];
       el('upstream-count').textContent = `${upstreams.length} nodes`;
       const upstreamHtml = renderUpstreamCards(upstreams);
       el('upstreams').innerHTML = upstreamHtml;
@@ -1117,7 +1034,7 @@
 
       const codes = Object.entries(data.statusCodes || {}).sort((a, b) => a[0].localeCompare(b[0]));
       if (codes.length === 0) {
-        el('status-codes').innerHTML = '<div class="kpi-meta" style="margin:0;">No requests recorded yet.</div>';
+        el('status-codes').innerHTML = '<div class="kpi-meta">No requests recorded yet.</div>';
       } else {
         const denom = Math.max(1, total);
         el('status-codes').innerHTML = codes.map(([code, count]) => {
@@ -1134,33 +1051,54 @@
         }).join('');
       }
 
-      // Live Request Feed Table
       const feed = data.recentRequests || [];
       el('feed-count').textContent = `Last ${feed.length} requests`;
       if (feed.length === 0) {
         el('request-feed').innerHTML = `
           <tr>
-            <td colspan="6" style="color:var(--muted); text-align:center; padding:18px;">
+            <td colspan="6" style="text-align:center; padding:18px;">
               Waiting for incoming requests on <code>http://localhost:8080</code>...
             </td>
           </tr>
         `;
       } else {
         el('request-feed').innerHTML = feed.map((r) => {
-          const cls = r.statusCode >= 500 ? 'err' : r.statusCode >= 400 ? 'warn' : 'ok';
+          const status = r.statusCode ?? r.status ?? 0;
+          const cls = status >= 500 ? 'err' : status >= 400 ? 'warn' : 'ok';
           return `
             <tr>
-              <td>${r.time}</td>
-              <td><span class="method-pill">${r.method}</span></td>
-              <td style="color:var(--text);">${r.url}</td>
-              <td>${r.target}</td>
-              <td><span class="badge ${cls}">${r.statusCode}</span></td>
-              <td style="text-align:right; color:var(--text);">${r.latencyMs}ms</td>
+              <td>${r.time || '-'}</td>
+              <td><span class="method-pill">${r.method || 'GET'}</span></td>
+              <td style="color:var(--text);">${r.url || r.path || '/'}</td>
+              <td>${r.target || r.upstream || '-'}</td>
+              <td><span class="badge ${cls}">${status}</span></td>
+              <td style="text-align:right; color:var(--text);">${r.latencyMs ?? r.durationMs ?? 0}ms</td>
             </tr>
           `;
         }).join('');
       }
     }
+
+    setInterval(() => {
+      const delta = Math.max(0, latestTotal - lastBucketTotal);
+      lastBucketTotal = latestTotal;
+
+      rpsHistory.shift();
+      rpsHistory.push(delta);
+      peakRps = Math.max(peakRps, delta);
+
+      renderSparkline();
+      el('rps').textContent = `${delta} req/s live throughput`;
+    }, 1000);
+
+    fetch('/__edgeguard/metrics')
+      .then((r) => r.json())
+      .then((data) => {
+        lastBucketTotal = Number(data.totalRequests || 0);
+        updateDashboard(data);
+        renderSparkline();
+      })
+      .catch(() => {});
 
     const source = new EventSource('/__edgeguard/events');
     source.onopen = () => {
@@ -1168,7 +1106,13 @@
       el('conn-text').textContent = 'Live · SSE';
     };
     source.onmessage = (event) => {
-      try { updateDashboard(JSON.parse(event.data)); } catch (e) {}
+      try {
+        const parsed = JSON.parse(event.data);
+        if (parsed.type === 'init' && lastBucketTotal === 0) {
+          lastBucketTotal = Number(parsed.totalRequests || 0);
+        }
+        updateDashboard(parsed);
+      } catch (e) {}
     };
     source.onerror = () => {
       el('conn-dot').className = 'dot offline';

@@ -1,225 +1,589 @@
+// server.js
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const LoadBalancer = require('./src/loadBalancer');
-const TokenBucketRateLimiter = require('./src/rateLimiter');
-const CircuitBreaker = require('./src/circuitBreaker');
-const MetricsCollector = require('./src/metrics');
-const HealthChecker = require('./src/healthChecker');
-const { logRequest, logEvent } = require('./src/logger');
+const config = require('./config.json');
+const Firewall = require('./src/firewall');
 
-const configPath = path.join(__dirname, 'config.json');
-const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+const LoadBalancerMod = require('./src/loadBalancer');
+const RateLimiterMod = require('./src/rateLimiter');
+const SlidingWindowMod = fs.existsSync(path.join(__dirname, 'src', 'slidingWindow.js'))
+  ? require('./src/slidingWindow')
+  : null;
+const CircuitBreakerMod = require('./src/circuitBreaker');
+const MetricsMod = require('./src/metrics');
+const LoggerMod = require('./src/logger');
+const HealthCheckerMod = require('./src/healthChecker');
 
-const PROXY_PORT = process.env.PORT || config.proxyPort || 8080;
+const PORT = config.port || config.proxyPort || 8080;
+const targets = config.targets || config.backends || [
+  'http://127.0.0.1:8081',
+  'http://127.0.0.1:8082',
+];
 
-const loadBalancer = new LoadBalancer(config.targets);
-const rateLimiter = new TokenBucketRateLimiter({ capacity: 30, refillRate: 2 });
-const circuitBreaker = new CircuitBreaker({ failureThreshold: 5, resetTimeoutMs: 10000 });
-const metrics = new MetricsCollector();
-const healthChecker = new HealthChecker(loadBalancer, { intervalMs: 10000 });
+function resolveInstance(mod, namedKey, args = []) {
+  if (!mod) return null;
 
-setInterval(() => rateLimiter.cleanup(), 5 * 60 * 1000).unref();
-
-const sseClients = new Set();
-const recentRequests = [];
-const MAX_RECENT = 20;
-
-function recordRecent({ method, url, target, statusCode, latencyMs, clientIp }) {
-  recentRequests.unshift({
-    time: new Date().toLocaleTimeString('en-IN', { hour12: false }),
-    method,
-    url,
-    target: target === 'none' || target === 'circuit-open' ? target : target.replace(/^https?:\/\//, ''),
-    statusCode,
-    latencyMs,
-    clientIp,
-  });
-  if (recentRequests.length > MAX_RECENT) {
-    recentRequests.pop();
+  if (typeof mod === 'object' && namedKey && typeof mod[namedKey] === 'function') {
+    mod = mod[namedKey];
   }
+
+  if (typeof mod === 'object') {
+    return mod;
+  }
+
+  if (typeof mod === 'function') {
+    try {
+      return new mod(...args);
+    } catch (err) {
+      if (String(err.message || '').includes('is not a constructor')) {
+        return mod(...args);
+      }
+      throw err;
+    }
+  }
+
+  return null;
 }
 
-function getSnapshot() {
+function createLoggerAdapter(mod) {
+  const instance = resolveInstance(mod, 'Logger', [config.logger || {}]);
+  if (instance && typeof instance.log === 'function') return instance;
+  if (typeof mod === 'function') return { log: (entry) => mod(entry) };
   return {
-    ...metrics.snapshot(),
-    circuitBreaker: circuitBreaker.getState(),
-    upstreams: loadBalancer.getStatus(),
-    recentRequests,
+    log: (entry) => console.log(JSON.stringify(entry)),
   };
 }
 
-setInterval(() => {
-  if (sseClients.size === 0) return;
-  const payload = `data: ${JSON.stringify(getSnapshot())}\n\n`;
-  for (const res of sseClients) {
-    res.write(payload);
-  }
-}, 1000).unref();
+function percentile(values, p) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.ceil((p / 100) * sorted.length) - 1;
+  return Number(sorted[Math.max(0, idx)].toFixed(2));
+}
 
-function sendJson(res, statusCode, payload, extraHeaders = {}) {
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json',
-    'X-Powered-By': 'EdgeGuard',
-    ...extraHeaders,
+function createMetricsAdapter(mod) {
+  const instance = resolveInstance(mod, 'Metrics', []);
+  const state = {
+    totalRequests: 0,
+    blockedRequests: 0,
+    rateLimitedRequests: 0,
+    errorRequests: 0,
+    statusCodes: {},
+    latencies: [],
+  };
+
+  return {
+    recordRequest(statusCode, durationMs = 0) {
+      const code = Number(statusCode) || 0;
+      const ms = Number(durationMs) || 0;
+
+      state.totalRequests += 1;
+      state.statusCodes[code] = (state.statusCodes[code] || 0) + 1;
+      if (code === 403) state.blockedRequests += 1;
+      if (code === 429) state.rateLimitedRequests += 1;
+      if (code >= 500) state.errorRequests += 1;
+
+      state.latencies.push(ms);
+      if (state.latencies.length > 1000) {
+        state.latencies.shift();
+      }
+
+      if (instance) {
+        if (typeof instance.recordRequest === 'function') {
+          instance.recordRequest(code, ms);
+        } else if (typeof instance.record === 'function') {
+          instance.record(code, ms);
+        }
+      }
+    },
+    getSnapshot() {
+      const snap = instance
+        ? (typeof instance.getSnapshot === 'function'
+            ? instance.getSnapshot()
+            : typeof instance.getMetrics === 'function'
+              ? instance.getMetrics()
+              : null)
+        : null;
+
+      const avgLatencyMs = state.latencies.length
+        ? Number((state.latencies.reduce((a, b) => a + b, 0) / state.latencies.length).toFixed(2))
+        : 0;
+
+      return {
+        totalRequests: snap?.totalRequests ?? snap?.total ?? state.totalRequests,
+        blockedRequests: snap?.blockedRequests ?? snap?.blocked403 ?? state.blockedRequests,
+        rateLimitedRequests: snap?.rateLimitedRequests ?? snap?.rateLimited429 ?? state.rateLimitedRequests,
+        errorRequests: snap?.errorRequests ?? snap?.errors5xx ?? state.errorRequests,
+        avgLatencyMs: snap?.avgLatencyMs ?? snap?.avgMs ?? avgLatencyMs,
+        p95LatencyMs: snap?.p95LatencyMs ?? snap?.p95Ms ?? percentile(state.latencies, 95),
+        p99LatencyMs: snap?.p99LatencyMs ?? snap?.p99Ms ?? percentile(state.latencies, 99),
+        statusCodes: { ...state.statusCodes, ...(snap?.statusCodes || {}) },
+      };
+    },
+  };
+}
+
+function createRateLimiterAdapter() {
+  if (config.rateLimiterAlgorithm === 'sliding-window' && SlidingWindowMod) {
+    const sw = resolveInstance(SlidingWindowMod, 'SlidingWindowRateLimiter', [
+      config.slidingWindow || { windowMs: 60000, maxRequests: 120 },
+    ]);
+    return {
+      allow(ip) {
+        if (!sw || typeof sw.allow !== 'function') return true;
+        const result = sw.allow(ip);
+        return typeof result === 'boolean' ? result : Boolean(result?.allowed);
+      },
+    };
+  }
+
+  const instance = resolveInstance(RateLimiterMod, 'RateLimiter', [
+    config.rateLimiter || { capacity: 60, refillPerSec: 1 },
+  ]);
+  return {
+    allow(ip) {
+      if (!instance) return true;
+      if (typeof instance.allow === 'function') return Boolean(instance.allow(ip));
+      if (typeof instance.check === 'function') return Boolean(instance.check(ip));
+      if (typeof instance.consume === 'function') return Boolean(instance.consume(ip));
+      return true;
+    },
+  };
+}
+
+function createLoadBalancerAdapter(mod, targetList) {
+  const instance = resolveInstance(mod, 'LoadBalancer', [targetList]);
+  let idx = 0;
+  const stats = new Map(
+    targetList.map((url) => [url, { url, healthy: true, failures: 0 }])
+  );
+
+  function toUrl(target) {
+    return typeof target === 'string' ? target : target?.url || target?.target || null;
+  }
+
+  return {
+    raw: instance,
+    next() {
+      if (instance) {
+        if (typeof instance.next === 'function') {
+          const picked = toUrl(instance.next());
+          if (picked) return picked;
+        } else if (typeof instance.getNextTarget === 'function') {
+          const picked = toUrl(instance.getNextTarget());
+          if (picked) return picked;
+        }
+      }
+      const healthyList = targetList.filter((t) => stats.get(t)?.healthy !== false);
+      const pool = healthyList.length ? healthyList : targetList;
+      if (!pool.length) return null;
+      const chosen = pool[idx % pool.length];
+      idx += 1;
+      return chosen;
+    },
+    setHealthy(target, healthy) {
+      const url = toUrl(target);
+      if (!url) return;
+      const entry = stats.get(url) || { url, healthy: true, failures: 0 };
+      entry.healthy = Boolean(healthy);
+      stats.set(url, entry);
+      if (instance && typeof instance.setHealthy === 'function') {
+        instance.setHealthy(url, healthy);
+      }
+    },
+    recordFailure(target) {
+      const url = toUrl(target);
+      if (!url) return;
+      const entry = stats.get(url) || { url, healthy: true, failures: 0 };
+      entry.failures += 1;
+      stats.set(url, entry);
+      if (instance && typeof instance.recordFailure === 'function') {
+        instance.recordFailure(url);
+      }
+    },
+    recordSuccess(target) {
+      const url = toUrl(target);
+      if (!url) return;
+      const entry = stats.get(url) || { url, healthy: true, failures: 0 };
+      entry.failures = 0;
+      entry.healthy = true;
+      stats.set(url, entry);
+      if (instance && typeof instance.recordSuccess === 'function') {
+        instance.recordSuccess(url);
+      }
+    },
+    getUpstreams() {
+      if (instance && typeof instance.getStatus === 'function') {
+        const rawStatus = instance.getStatus();
+        if (Array.isArray(rawStatus) && rawStatus.length) {
+          return rawStatus.map((item) => {
+            const url = toUrl(item) || '';
+            const local = stats.get(url);
+            return {
+              url,
+              healthy: item?.healthy !== false,
+              failures: item?.failures ?? item?.failureCount ?? local?.failures ?? 0,
+            };
+          });
+        }
+      }
+      return targetList.map((url) => stats.get(url) || { url, healthy: true, failures: 0 });
+    },
+  };
+}
+
+function createCircuitBreakerAdapter(mod) {
+  const instance = resolveInstance(mod, 'CircuitBreaker', [config.circuitBreaker || {}]);
+  let consecutiveFailures = 0;
+  let state = 'CLOSED';
+
+  return {
+    isOpen(target) {
+      if (instance && typeof instance.isOpen === 'function') {
+        return Boolean(instance.isOpen(target));
+      }
+      return state === 'OPEN';
+    },
+    recordFailure(target) {
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= (config.circuitBreaker?.failureThreshold || 5)) {
+        state = 'OPEN';
+      }
+      if (instance && typeof instance.recordFailure === 'function') {
+        instance.recordFailure(target);
+      }
+    },
+    recordSuccess(target) {
+      consecutiveFailures = 0;
+      state = 'CLOSED';
+      if (instance && typeof instance.recordSuccess === 'function') {
+        instance.recordSuccess(target);
+      }
+    },
+    getStatus() {
+      if (instance && typeof instance.getStatus === 'function') {
+        const s = instance.getStatus();
+        if (s && s.state) return { state: s.state, failures: s.failures ?? consecutiveFailures };
+      }
+      return { state, failures: consecutiveFailures };
+    },
+  };
+}
+
+// Initialize modules after config
+const logger = createLoggerAdapter(LoggerMod);
+const metrics = createMetricsAdapter(MetricsMod);
+const firewall = new Firewall(config.firewall || {});
+const rateLimiter = createRateLimiterAdapter();
+const loadBalancer = createLoadBalancerAdapter(LoadBalancerMod, targets);
+const circuitBreaker = createCircuitBreakerAdapter(CircuitBreakerMod);
+
+const recentRequests = [];
+const MAX_RECENT_REQUESTS = 20;
+const sseClients = new Set();
+
+function formatTime(isoString) {
+  const d = new Date(isoString);
+  return d.toLocaleTimeString('en-GB', { hour12: false });
+}
+
+function getDashboardPayload(extra = {}) {
+  const snap = metrics.getSnapshot();
+  const upstreams = loadBalancer.getUpstreams();
+  const cb = circuitBreaker.getStatus();
+
+  return {
+    ...snap,
+    circuitBreaker: cb,
+    upstreams,
+    targets: upstreams,
+    recentRequests,
+    ...extra,
+  };
+}
+
+function broadcastSSE(event, payload = {}) {
+  const frame = `data: ${JSON.stringify(getDashboardPayload({ type: event, ...payload }))}\n\n`;
+  for (const client of sseClients) {
+    client.write(frame);
+  }
+}
+
+function pushRecentRequest(entry) {
+  const timestamp = entry.timestamp || new Date().toISOString();
+  const normalized = {
+    timestamp,
+    time: formatTime(timestamp),
+    method: entry.method || 'GET',
+    url: entry.url || entry.path || '/',
+    target: entry.target || '-',
+    statusCode: Number(entry.statusCode ?? entry.status ?? 0),
+    latencyMs: Number(entry.latencyMs ?? entry.durationMs ?? 0),
+    ip: entry.ip || '',
+    reason: entry.reason,
+  };
+
+  recentRequests.unshift(normalized);
+  if (recentRequests.length > MAX_RECENT_REQUESTS) {
+    recentRequests.length = MAX_RECENT_REQUESTS;
+  }
+  broadcastSSE('request', { request: normalized });
+}
+
+function serveDashboard(res) {
+  const dashboardPath = path.join(__dirname, 'public', 'dashboard.html');
+  fs.readFile(dashboardPath, (err, content) => {
+    if (err) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Dashboard not found' }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(content);
   });
-  res.end(JSON.stringify(payload, null, 2));
+}
+
+function proxyToUpstream(req, res, targetUrl, startTime) {
+  const parsed = new URL(targetUrl);
+  const reqUrl = new URL(req.url, `http://${req.headers.host || `localhost:${PORT}`}`);
+  const clientIP = firewall.getClientIP(req);
+  const fullPath = `${reqUrl.pathname}${reqUrl.search}`;
+
+  const options = {
+    hostname: parsed.hostname,
+    port: parsed.port || 80,
+    path: fullPath,
+    method: req.method,
+    headers: {
+      ...req.headers,
+      host: parsed.host,
+      'x-forwarded-for': clientIP,
+    },
+  };
+
+  const upstreamReq = http.request(options, (upstreamRes) => {
+    const durationMs = Math.round(Date.now() - startTime);
+    const statusCode = upstreamRes.statusCode || 502;
+
+    if (statusCode >= 500) {
+      circuitBreaker.recordFailure(targetUrl);
+      loadBalancer.recordFailure(targetUrl);
+    } else {
+      circuitBreaker.recordSuccess(targetUrl);
+      loadBalancer.recordSuccess(targetUrl);
+    }
+
+    metrics.recordRequest(statusCode, durationMs);
+
+    const entry = {
+      timestamp: new Date().toISOString(),
+      method: req.method,
+      url: fullPath,
+      ip: clientIP,
+      target: targetUrl,
+      statusCode,
+      latencyMs: durationMs,
+    };
+    pushRecentRequest(entry);
+    logger.log({ event: 'PROXY_RESPONSE', ...entry });
+
+    res.writeHead(statusCode, upstreamRes.headers);
+    upstreamRes.pipe(res);
+  });
+
+  upstreamReq.on('error', (err) => {
+    const durationMs = Math.round(Date.now() - startTime);
+    circuitBreaker.recordFailure(targetUrl);
+    loadBalancer.recordFailure(targetUrl);
+    metrics.recordRequest(502, durationMs);
+
+    const entry = {
+      timestamp: new Date().toISOString(),
+      method: req.method,
+      url: fullPath,
+      ip: clientIP,
+      target: targetUrl,
+      statusCode: 502,
+      latencyMs: durationMs,
+      error: err.message,
+    };
+    pushRecentRequest(entry);
+    logger.log({ event: 'UPSTREAM_ERROR', ...entry });
+
+    if (!res.headersSent) {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+    }
+    res.end(JSON.stringify({ error: 'Bad Gateway', upstream: targetUrl }));
+  });
+
+  req.pipe(upstreamReq);
 }
 
 const server = http.createServer((req, res) => {
-  const start = Date.now();
-  const clientIp =
-    (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
-    req.socket.remoteAddress ||
-    'unknown';
+  const startTime = Date.now();
+  const reqUrl = new URL(req.url || '/', `http://${req.headers.host || `localhost:${PORT}`}`);
+  const pathname = reqUrl.pathname;
+  const fullPath = `${reqUrl.pathname}${reqUrl.search}`;
 
-  // Internal observability endpoints
-  if (req.url === '/__edgeguard/dashboard') {
-    const filePath = path.join(__dirname, 'public', 'dashboard.html');
-    fs.readFile(filePath, (err, content) => {
-      if (err) return sendJson(res, 500, { error: 'Dashboard file not found' });
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  if (pathname === '/favicon.ico') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (pathname === '/__edgeguard/dashboard') {
+    return serveDashboard(res);
+  }if (pathname === '/logo.png') {
+    const logoPath = path.join(__dirname, 'public', 'logo.png');
+    fs.readFile(logoPath, (err, content) => {
+      if (err) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Logo not found' }));
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'no-cache',
+      });
       res.end(content);
     });
     return;
   }
 
-  if (req.url === '/__edgeguard/events') {
+  if (pathname === '/__edgeguard/health') {
+    const upstreams = loadBalancer.getUpstreams();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      status: 'ok',
+      uptimeSec: Math.floor(process.uptime()),
+      circuitBreaker: circuitBreaker.getStatus(),
+      upstreams,
+      targets: upstreams,
+    }));
+    return;
+  }
+
+  if (pathname === '/__edgeguard/metrics') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(getDashboardPayload()));
+    return;
+  }
+
+  if (pathname === '/__edgeguard/events') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
     });
-    res.write(`data: ${JSON.stringify(getSnapshot())}\n\n`);
+    res.write(`data: ${JSON.stringify(getDashboardPayload({ type: 'init' }))}\n\n`);
     sseClients.add(res);
     req.on('close', () => sseClients.delete(res));
     return;
   }
 
-  if (req.url === '/__edgeguard/metrics') {
-    return sendJson(res, 200, getSnapshot());
-  }
-
-  if (req.url === '/__edgeguard/health') {
-    return sendJson(res, 200, {
-      status: 'ok',
-      uptimeSeconds: Math.floor(process.uptime()),
-      upstreams: loadBalancer.getStatus(),
-    });
-  }
-
-  // 1. Rate Limiting
-  const limitResult = rateLimiter.allowRequest(clientIp);
-  res.setHeader('X-RateLimit-Remaining', limitResult.remaining);
-
-  if (!limitResult.allowed) {
-    const latencyMs = Date.now() - start;
-    metrics.recordRequest(429, latencyMs);
-    const entry = { method: req.method, url: req.url, target: 'none', statusCode: 429, latencyMs, clientIp };
-    logRequest(entry);
-    recordRecent(entry);
-    return sendJson(
-      res,
-      429,
-      { error: 'Too Many Requests', retryAfterSeconds: limitResult.retryAfter },
-      { 'Retry-After': String(limitResult.retryAfter) }
-    );
-  }
-
-  // 2. Circuit Breaker
-  if (!circuitBreaker.canRequest()) {
-    const latencyMs = Date.now() - start;
-    metrics.recordRequest(503, latencyMs);
-    const entry = { method: req.method, url: req.url, target: 'circuit-open', statusCode: 503, latencyMs, clientIp };
-    logRequest(entry);
-    recordRecent(entry);
-    return sendJson(res, 503, { error: 'Service Unavailable: Circuit breaker is OPEN' });
-  }
-
-  // 3. Round-Robin Target Selection
-  const target = loadBalancer.getNextTarget();
-  if (!target) {
-    const latencyMs = Date.now() - start;
-    metrics.recordRequest(502, latencyMs);
-    const entry = { method: req.method, url: req.url, target: 'none', statusCode: 502, latencyMs, clientIp };
-    logRequest(entry);
-    recordRecent(entry);
-    return sendJson(res, 502, { error: 'Bad Gateway: No healthy upstream targets available' });
-  }
-
-  const options = {
-    hostname: target.url.hostname,
-    port: target.url.port || 80,
-    path: req.url,
-    method: req.method,
-    headers: {
-      ...req.headers,
-      'x-forwarded-for': clientIp,
-      'x-forwarded-proto': 'http',
-    },
-  };
-
-  const proxyReq = http.request(options, (proxyRes) => {
-    const latencyMs = Date.now() - start;
-    if (proxyRes.statusCode >= 500) {
-      circuitBreaker.recordFailure();
-      loadBalancer.markFailure(target.url.href);
-    } else {
-      circuitBreaker.recordSuccess();
-      loadBalancer.markSuccess(target.url.href);
-    }
-
-    metrics.recordRequest(proxyRes.statusCode, latencyMs);
-    res.writeHead(proxyRes.statusCode, {
-      ...proxyRes.headers,
-      'X-EdgeGuard-Upstream': target.url.href,
-    });
-    proxyRes.pipe(res, { end: true });
-
-    proxyRes.on('end', () => {
-      const entry = {
-        method: req.method,
-        url: req.url,
-        target: target.url.href,
-        statusCode: proxyRes.statusCode,
-        latencyMs,
-        clientIp,
-      };
-      logRequest(entry);
-      recordRecent(entry);
-    });
-  });
-
-  proxyReq.on('error', (err) => {
-    const latencyMs = Date.now() - start;
-    circuitBreaker.recordFailure();
-    loadBalancer.markFailure(target.url.href);
-    metrics.recordRequest(502, latencyMs);
+  const fwResult = firewall.check(req);
+  if (!fwResult.allowed) {
+    const durationMs = Math.round(Date.now() - startTime);
+    metrics.recordRequest(403, durationMs);
 
     const entry = {
+      timestamp: new Date().toISOString(),
       method: req.method,
-      url: req.url,
-      target: target.url.href,
-      statusCode: 502,
-      latencyMs,
-      clientIp,
+      url: fullPath,
+      ip: fwResult.clientIP,
+      userAgent: fwResult.userAgent,
+      target: 'firewall',
+      statusCode: 403,
+      reason: fwResult.reason,
+      latencyMs: durationMs,
     };
-    logRequest(entry);
-    recordRecent(entry);
+    pushRecentRequest(entry);
+    logger.log({ event: 'FIREWALL_BLOCK', ...entry });
 
-    if (!res.headersSent) {
-      sendJson(res, 502, { error: 'Bad Gateway: Upstream unreachable', details: err.message });
-    }
-  });
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      error: 'Forbidden',
+      message: 'Request blocked by EdgeGuard Firewall',
+      reason: fwResult.reason,
+    }));
+    return;
+  }
 
-  req.pipe(proxyReq, { end: true });
+  const clientIP = fwResult.clientIP;
+  if (!rateLimiter.allow(clientIP)) {
+    const durationMs = Math.round(Date.now() - startTime);
+    metrics.recordRequest(429, durationMs);
+
+    const entry = {
+      timestamp: new Date().toISOString(),
+      method: req.method,
+      url: fullPath,
+      ip: clientIP,
+      target: 'rate-limiter',
+      statusCode: 429,
+      latencyMs: durationMs,
+    };
+    pushRecentRequest(entry);
+    logger.log({ event: 'RATE_LIMITED', ...entry });
+
+    res.writeHead(429, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Too Many Requests' }));
+    return;
+  }
+
+  const target = loadBalancer.next();
+  if (!target) {
+    metrics.recordRequest(503, Math.round(Date.now() - startTime));
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Service Unavailable', message: 'No healthy upstream targets' }));
+    return;
+  }
+
+  if (circuitBreaker.isOpen(target)) {
+    metrics.recordRequest(503, Math.round(Date.now() - startTime));
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Service Unavailable', message: `Circuit open for ${target}` }));
+    return;
+  }
+
+  proxyToUpstream(req, res, target, startTime);
 });
 
-server.listen(PROXY_PORT, () => {
-  logEvent('INFO', `EdgeGuard listening on http://localhost:${PROXY_PORT}`, {
-    dashboard: `http://localhost:${PROXY_PORT}/__edgeguard/dashboard`,
-    targets: config.targets,
-  });
-  healthChecker.start();
+const rawLB = loadBalancer.raw;
+const lbForChecker =
+  rawLB && Array.isArray(rawLB.targets)
+    ? rawLB
+    : {
+        targets: targets.map((url) => ({ url, healthy: true })),
+        setHealthy(target, healthy) {
+          loadBalancer.setHealthy(target, healthy);
+        },
+      };
+
+const healthChecker = resolveInstance(HealthCheckerMod, 'HealthChecker', [
+  lbForChecker,
+  {
+    intervalMs: config.healthCheckIntervalMs || 10000,
+    onResult: (target, healthy) => {
+      const url = typeof target === 'string' ? target : target?.url;
+      loadBalancer.setHealthy(url, healthy);
+      broadcastSSE('health', { target: url, healthy, timestamp: new Date().toISOString() });
+    },
+  },
+]);
+
+if (healthChecker && typeof healthChecker.start === 'function') {
+  try {
+    healthChecker.start();
+  } catch (err) {
+    console.error('[healthChecker] start failed:', err.message);
+  }
+}
+
+server.listen(PORT, () => {
+  logger.log({ event: 'SERVER_START', port: PORT, targets });
+  console.log(`[edgeguard] listening on http://localhost:${PORT}`);
+  console.log(`[edgeguard] dashboard: http://localhost:${PORT}/__edgeguard/dashboard`);
 });
