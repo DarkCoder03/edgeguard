@@ -427,15 +427,7 @@ const server = http.createServer((req, res) => {
   const pathname = reqUrl.pathname;
   const fullPath = `${reqUrl.pathname}${reqUrl.search}`;
 
-  if (pathname === '/favicon.ico') {
-    res.writeHead(204);
-    res.end();
-    return;
-  }
-
-  if (pathname === '/__edgeguard/dashboard') {
-    return serveDashboard(res);
-  }if (pathname === '/logo.png') {
+  if (pathname === '/logo.png') {
     const logoPath = path.join(__dirname, 'public', 'logo.png');
     fs.readFile(logoPath, (err, content) => {
       if (err) {
@@ -450,6 +442,35 @@ const server = http.createServer((req, res) => {
       res.end(content);
     });
     return;
+  }
+
+  if (pathname === '/favicon.ico' || pathname === '/favicon.svg') {
+    const logoPath = path.join(__dirname, 'public', 'logo.png');
+    fs.readFile(logoPath, (err, content) => {
+      if (err) {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      const dataUri = `data:image/png;base64,${content.toString('base64')}`;
+      const svg = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">',
+        '<defs><clipPath id="eg-circle"><circle cx="32" cy="32" r="32"/></clipPath></defs>',
+        `<image href="${dataUri}" width="64" height="64" preserveAspectRatio="xMidYMid slice" clip-path="url(#eg-circle)"/>`,
+        '</svg>',
+      ].join('');
+
+      res.writeHead(200, {
+        'Content-Type': 'image/svg+xml; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      });
+      res.end(svg);
+    });
+    return;
+  }
+
+  if (pathname === '/__edgeguard/dashboard') {
+    return serveDashboard(res);
   }
 
   if (pathname === '/__edgeguard/health') {
