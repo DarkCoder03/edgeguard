@@ -17,6 +17,7 @@ const LoggerMod = require('./src/logger');
 const HealthCheckerMod = require('./src/healthChecker');
 
 const PORT = config.port || config.proxyPort || 8080;
+const PROXY_TIMEOUT_MS = Number(config.proxyTimeoutMs || 5000);
 const targets = config.targets || config.backends || [
   'http://127.0.0.1:8081',
   'http://127.0.0.1:8082',
@@ -307,7 +308,11 @@ function getDashboardPayload(extra = {}) {
 function broadcastSSE(event, payload = {}) {
   const frame = `data: ${JSON.stringify(getDashboardPayload({ type: event, ...payload }))}\n\n`;
   for (const client of sseClients) {
-    client.write(frame);
+    try {
+      client.write(frame);
+    } catch (_) {
+      sseClients.delete(client);
+    }
   }
 }
 
@@ -350,12 +355,14 @@ function proxyToUpstream(req, res, targetUrl, startTime) {
   const reqUrl = new URL(req.url, `http://${req.headers.host || `localhost:${PORT}`}`);
   const clientIP = firewall.getClientIP(req);
   const fullPath = `${reqUrl.pathname}${reqUrl.search}`;
+  let timedOut = false;
 
   const options = {
     hostname: parsed.hostname,
     port: parsed.port || 80,
     path: fullPath,
     method: req.method,
+    timeout: PROXY_TIMEOUT_MS,
     headers: {
       ...req.headers,
       host: parsed.host,
@@ -393,11 +400,18 @@ function proxyToUpstream(req, res, targetUrl, startTime) {
     upstreamRes.pipe(res);
   });
 
+  upstreamReq.setTimeout(PROXY_TIMEOUT_MS, () => {
+    timedOut = true;
+    upstreamReq.destroy(new Error(`Upstream timeout after ${PROXY_TIMEOUT_MS}ms`));
+  });
+
   upstreamReq.on('error', (err) => {
     const durationMs = Math.round(Date.now() - startTime);
+    const statusCode = timedOut ? 504 : 502;
+
     circuitBreaker.recordFailure(targetUrl);
     loadBalancer.recordFailure(targetUrl);
-    metrics.recordRequest(502, durationMs);
+    metrics.recordRequest(statusCode, durationMs);
 
     const entry = {
       timestamp: new Date().toISOString(),
@@ -405,17 +419,25 @@ function proxyToUpstream(req, res, targetUrl, startTime) {
       url: fullPath,
       ip: clientIP,
       target: targetUrl,
-      statusCode: 502,
+      statusCode,
       latencyMs: durationMs,
       error: err.message,
     };
     pushRecentRequest(entry);
-    logger.log({ event: 'UPSTREAM_ERROR', ...entry });
+    logger.log({
+      event: timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_ERROR',
+      ...entry,
+    });
 
     if (!res.headersSent) {
-      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.writeHead(statusCode, { 'Content-Type': 'application/json' });
     }
-    res.end(JSON.stringify({ error: 'Bad Gateway', upstream: targetUrl }));
+    res.end(
+      JSON.stringify({
+        error: timedOut ? 'Gateway Timeout' : 'Bad Gateway',
+        upstream: targetUrl,
+      })
+    );
   });
 
   req.pipe(upstreamReq);
